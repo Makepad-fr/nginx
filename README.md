@@ -311,6 +311,11 @@ its existing API route. Rollback disables only the new repository webhook and
 restores the prior reviewed Visitaki route, preserving receiver data and all
 other proxy settings.
 
+Webhook DNS lookup has its own two-second timeout; proxy connection and read
+timeouts alone do not bound DNS resolution. The isolated CI fixture starts the
+proxy without the receiver, then starts the receiver under the production network
+alias and verifies successful delivery without a proxy restart or reload.
+
 The Visitaki helper sends a single Engine API update with the originally reviewed
 service version, through the workflow's existing Docker SSH context. It uses the
 Docker CLI's internal `system dial-stdio` transport; an unsupported transport or

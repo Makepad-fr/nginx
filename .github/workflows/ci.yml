@@ -87,6 +87,7 @@ jobs:
           python3 -m unittest ./tests/test_visitaki_ingress.py
           python3 -m unittest ./tests/test_unknown_host_ingress.py
           ./scripts/test-visitaki-ingress.sh
+          ./scripts/test-visitaki-ci-webhook-dns.sh
           python3 ./scripts/test-vif-response-headers.py
           ./scripts/test-vif-staging-ingress.sh
           ./scripts/test-runtrace-upload-policy.sh

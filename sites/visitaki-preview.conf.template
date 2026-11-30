@@ -1,4 +1,5 @@
 # Visitaki-only additive route. Do not attach until DNS and certificates are ready.
+limit_req_zone $binary_remote_addr zone=visitaki_ci_hook:1m rate=5r/s;
 server {
     listen 80;
     server_name visitaki.com www.visitaki.com;
@@ -30,6 +31,24 @@ server {
     large_client_header_buffers 4 32k;
     add_header Strict-Transport-Security "max-age=31536000" always;
     resolver 127.0.0.11 ipv6=off valid=30s;
+    # Optional HMAC-authenticated GitHub receiver. Resolve only on requests so
+    # its absence cannot prevent the shared proxy from starting or reloading.
+    location = /internal-ci/github/events {
+        limit_except POST { deny all; }
+        limit_req zone=visitaki_ci_hook burst=30 nodelay;
+        client_max_body_size 2m;
+        client_body_timeout 5s;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 8s;
+        proxy_send_timeout 8s;
+        set $visitaki_ci_receiver http://visitaki-ci-observability-receiver:19418;
+        proxy_pass $visitaki_ci_receiver/github/events;
+        proxy_set_header Host $host;
+        proxy_set_header X-Hub-Signature-256 $http_x_hub_signature_256;
+        proxy_set_header X-GitHub-Event $http_x_github_event;
+        proxy_set_header X-GitHub-Delivery $http_x_github_delivery;
+        access_log off;
+    }
     location / {
         set $visitaki_upstream http://visitaki-preview-api:8080;
         proxy_pass $visitaki_upstream;

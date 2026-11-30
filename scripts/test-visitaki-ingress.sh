@@ -39,7 +39,15 @@ import sys
 p = Path(sys.argv[1])
 s = p.read_text().replace('http://keycloak-visitaki:8080', 'http://127.0.0.1:8080')
 s = s.replace('http://visitaki-preview-api:8080', 'http://127.0.0.1:8080')
+s = s.replace('http://visitaki-ci-observability-receiver:19418', 'http://127.0.0.1:19418')
 stub = '''server {
+    listen 19418;
+    location = /github/events {
+        return 202 "$request_method|$request_uri|$host|$http_x_hub_signature_256|$http_x_github_event|$http_x_github_delivery";
+    }
+    location / { return 404; }
+}
+server {
     listen 8080;
     # Model the API's larger header capacity behind the TLS ingress.
     large_client_header_buffers 4 32k;
@@ -97,4 +105,33 @@ for host, path in [('auth.visitaki.com', '/realms/visitaki/.well-known/openid-co
     assert '400 Bad Request' in status(path, host, 16384), host + ' must retain its default header limit'
 assert '400 Bad Request' in status('/healthz', 'visitaki.com', 16384, tls=False), 'HTTP must retain its default header limit'
 print('Visitaki accepts a 16 KiB proof header plus Authorization, rejects a 32 KiB header, and preserves other host limits.')
+# Use the real TLS location and a synthetic receiver to verify exact forwarding.
+# Authentication belongs to the receiver; no production credentials are used.
+hook = '/internal-ci/github/events'
+assert '403 Forbidden' in status(hook, 'visitaki.com'), 'Webhook GET must be denied'
+def post_hook(path, host='visitaki.com', body='{}'):
+    return subprocess.run([
+        'docker', 'exec', container, 'wget', '-T', '5', '-S', '-O', '-',
+        '--no-check-certificate', '--header', 'Host: ' + host,
+        '--header', 'X-Hub-Signature-256: sha256=fixture',
+        '--header', 'X-GitHub-Event: workflow_job',
+        '--header', 'X-GitHub-Delivery: fixture-delivery',
+        '--post-data', body, 'https://' + host + path,
+    ], capture_output=True, text=True, timeout=15)
+reply = post_hook(hook)
+assert reply.returncode == 0 and '202 Accepted' in reply.stderr, reply.stderr
+assert reply.stdout == 'POST|/github/events|visitaki.com|sha256=fixture|workflow_job|fixture-delivery', reply.stdout
+# Adjacent application paths must not be routed to the CI receiver.
+reply = post_hook(hook + '/other')
+assert reply.returncode == 0 and reply.stdout == 'identity fixture', reply.stderr
+assert '204 No Content' in status(hook, 'neighbor.test'), 'Neighbor routing must be unchanged'
+# Bound the body before the optional receiver. The file exists only inside the
+# owned disposable fixture and is removed with its container.
+subprocess.run(['docker', 'exec', container, 'sh', '-c',
+                'head -c 2097153 /dev/zero > /tmp/oversized-ci-body'], check=True, timeout=10)
+large = subprocess.run(['docker', 'exec', container, 'wget', '-T', '5', '-S', '-O', '/dev/null',
+                        '--no-check-certificate', '--post-file', '/tmp/oversized-ci-body',
+                        'https://visitaki.com' + hook], capture_output=True, text=True, timeout=15)
+assert '413 Request Entity Too Large' in large.stderr, large.stderr
+print('CI webhook POST, exact URI/headers, body limit and neighboring routes pass.')
 PY

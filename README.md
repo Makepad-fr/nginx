@@ -293,6 +293,24 @@ service specification for rollback. Test HTTPS externally and verify neighboring
 routes before declaring delivery. The application overlay network is
 `makepad_visitaki_preview_app`.
 
+The app route also has one exact CI webhook endpoint,
+`POST https://visitaki.com/internal-ci/github/events`. It forwards to
+`visitaki-ci-observability-receiver:19418/github/events` on that same application
+network, preserving GitHub's signature, event and delivery headers. The receiver
+must verify the HMAC signature before accepting a delivery. The route accepts at
+most 2 MiB, limits requests to 5/second with a burst of 30, and retains disabled
+access logging. Grafana, Prometheus and OTLP have no public routes.
+
+The receiver is optional at proxy startup: variable-based resolution uses the
+existing Docker resolver only when a webhook request arrives. Before enabling
+the repository webhook, deploy and verify the receiver with its exact network
+alias, then apply this route through the existing `app` phase. Verify a signed
+ping, rejection of an invalid signature and unchanged neighboring routes. If the
+receiver is unavailable, webhook requests fail; ordinary Visitaki traffic keeps
+its existing API route. Rollback disables only the new repository webhook and
+restores the prior reviewed Visitaki route, preserving receiver data and all
+other proxy settings.
+
 The Visitaki helper sends a single Engine API update with the originally reviewed
 service version, through the workflow's existing Docker SSH context. It uses the
 Docker CLI's internal `system dial-stdio` transport; an unsupported transport or

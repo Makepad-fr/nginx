@@ -127,8 +127,10 @@ assert reply.returncode == 0 and reply.stdout == 'identity fixture', reply.stder
 assert '204 No Content' in status(hook, 'neighbor.test'), 'Neighbor routing must be unchanged'
 # Bound the body before the optional receiver. The file exists only inside the
 # owned disposable fixture and is removed with its container.
+# Use printable bytes: BusyBox wget versions that use strlen for --post-file
+# truncate a NUL-filled file instead of sending the intended oversized body.
 subprocess.run(['docker', 'exec', container, 'sh', '-c',
-                'head -c 2097153 /dev/zero > /tmp/oversized-ci-body'], check=True, timeout=10)
+                r"head -c 2097153 /dev/zero | tr '\000' x > /tmp/oversized-ci-body"], check=True, timeout=10)
 large = subprocess.run(['docker', 'exec', container, 'wget', '-T', '5', '-S', '-O', '/dev/null',
                         '--no-check-certificate', '--post-file', '/tmp/oversized-ci-body',
                         'https://visitaki.com' + hook], capture_output=True, text=True, timeout=15)

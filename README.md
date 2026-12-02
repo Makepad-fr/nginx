@@ -523,3 +523,48 @@ Run `python3 scripts/verify-amiary-networks.py` with the two reviewed network na
 ## Optional Fashion routing overlay
 
 `compose.fashion.yml` adds BackInMySize, the Scraping administration endpoint and Vestiaire routes. It is excluded from the default deployment. Provision the exact certificate files and external application networks, render and test the complete candidate, and preserve the live ingress inventory before selecting the overlay. Existing OpenPanel, Runtrace, Visitaki and Brio routes retain their current definitions.
+
+## Savour private recipe book
+
+The optional `envs/production/savour.compose.yml` overlay owns
+`makepad_savour_prod_app` (`MAKEPAD_PROXY_SAVOUR_APP_NETWORK`, matching Savour's
+`DEPLOY_APP_NETWORK`). It is not enabled by the existing workflows; no new
+workflow secret is required. The route is `https://savour.makepad.fr` →
+`savour-prod-login:4180` (Keycloak session gateway) → private Savour web/API.
+There is no direct API ingress or published container port.
+
+For an already-running shared edge, use `scripts/deploy-savour-ingress.py` instead
+of redeploying a partial set of Compose overlays. The script validates the entire
+current Nginx configuration with the candidate route, checks service-version
+consistency, adds only the Savour config/network and verifies the other configs,
+networks, mounts, environment and image were preserved. `--check` only validates;
+`--bootstrap` installs the ACME-only HTTP route (all other requests return 503).
+The default invocation installs HTTPS and requires the certificate to exist.
+All mutating invocations require deployment approval.
+
+Activation order, on the app Swarm manager, after approval:
+
+```sh
+docker network create --driver overlay --attachable --opt encrypted=true makepad_savour_prod_app
+python3 scripts/deploy-savour-ingress.py --bootstrap --check
+python3 scripts/deploy-savour-ingress.py --bootstrap
+# Create DNS A savour.makepad.fr -> 135.181.141.31 (no AAAA until IPv6 is verified).
+sudo certbot certonly --webroot -w /var/lib/letsencrypt -d savour.makepad.fr
+# Configure renewal to reload the running shared Nginx after nginx -t succeeds.
+# Deploy and verify the private app/login stack using Makepad-fr/savour's runbook.
+python3 scripts/deploy-savour-ingress.py --check
+python3 scripts/deploy-savour-ingress.py
+```
+
+TLS files use `/etc/letsencrypt/live/savour.makepad.fr/{fullchain,privkey}.pem`,
+inside the shared edge's existing read-only `/etc/letsencrypt` mount. Test renewal
+with `certbot renew --cert-name savour.makepad.fr --dry-run` before calling this
+ready. The TLS route enforces SNI/Host agreement, accepts 8 MB capture requests,
+redacts identity/URL access logs and hides internal probes. Verify login, reject an
+unauthorized account, save/edit/export a recipe, restart the app and confirm the
+recipe remains, then smoke-test existing tenants. A failed Swarm update uses the
+shared edge's configured automatic rollback; inspect its current state before
+any manual rollback so an unrelated deployment is not undone.
+
+Local validation: `python3 scripts/test-savour-config.py` and
+`python3 scripts/test-savour-ingress.py` (isolated Docker fixture, no live changes).

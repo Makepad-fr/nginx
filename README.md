@@ -568,3 +568,15 @@ any manual rollback so an unrelated deployment is not undone.
 
 Local validation: `python3 scripts/test-savour-config.py` and
 `python3 scripts/test-savour-ingress.py` (isolated Docker fixture, no live changes).
+
+After approval, install the Savour-specific renewal hook from the reviewed checkout:
+
+```sh
+sudo install -m 0755 scripts/reload-savour-certificate.sh /etc/letsencrypt/renewal-hooks/deploy/50-savour-nginx
+sudo certbot renew --cert-name savour.makepad.fr --dry-run --run-deploy-hooks
+```
+
+The hook ignores other domains, refuses zero/multiple shared Nginx tasks, and
+runs `nginx -t` before reloading. A failed hook exits nonzero; route its failure
+through the host's existing renewal alerting. It never restarts the shared service.
+Verify with `python3 scripts/test-savour-certificate-hook.py`.

@@ -2,14 +2,17 @@
 """Add Savour routes to the existing shared ingress without replacing other projects."""
 import argparse
 import base64
+import copy
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
-import re
+import socket
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVICE = 'makepad-edge_nginx'
@@ -43,12 +46,57 @@ def verified_config(config_name, content):
         raise RuntimeError('Existing Savour config content differs from the validated route')
     return config['ID']
 
+class LocalEngine(http.client.HTTPConnection):
+    def __init__(self):
+        super().__init__('localhost', timeout=30)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect('/var/run/docker.sock')
+
+
+def apply_versioned(before, configs, networks):
+    """Reject concurrent updates atomically; never retry an ambiguous response."""
+    candidate = copy.deepcopy(before['Spec'])
+    container = candidate['TaskTemplate']['ContainerSpec']
+    container['Configs'] = [c for c in container.get('Configs', [])
+                            if Path(c['File']['Name']).name not in TARGETS] + configs
+    attached = candidate['TaskTemplate'].setdefault('Networks', [])
+    attached.extend({'Target': n} for n in sorted(networks)
+                    if n not in {v['Target'] for v in attached})
+    connection = LocalEngine()
+    try:
+        connection.request('POST', '/services/'+before['ID']+'/update?version='+str(before['Version']['Index']),
+                           body=json.dumps(candidate), headers={'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        payload = response.read(65537)
+        if response.status != 200 or len(payload) > 65536:
+            raise RuntimeError('Version-bound ingress update rejected; inspect service before retrying')
+        if not isinstance(json.loads(payload), dict):
+            raise RuntimeError('Invalid ingress update acknowledgement')
+    finally:
+        connection.close()
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        after = inspect()
+        state = after.get('UpdateStatus', {}).get('State')
+        if state == 'completed' and after['Version']['Index'] > before['Version']['Index']:
+            return after
+        if state in ('paused', 'rollback_started', 'rollback_paused', 'rollback_completed'):
+            raise RuntimeError('Ingress update failed or rolled back; inspect Swarm state')
+        time.sleep(2)
+    raise RuntimeError('Ingress convergence timed out; inspect Swarm state before retrying')
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--bootstrap", action="store_true", help="Serve only HTTP ACME while provisioning TLS")
     args = parser.parse_args()
     os.umask(0o077)
+    endpoint = run('docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}').strip()
+    if endpoint != 'unix:///var/run/docker.sock' or os.environ.get('DOCKER_HOST', endpoint) != endpoint:
+        raise RuntimeError('Run this helper on the ingress host using its local Docker socket')
     with open('/tmp/makepad-savour-ingress.lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         before = inspect()
@@ -64,15 +112,12 @@ def main():
         previous_configs = spec.get('Configs', [])
         networks = ['makepad_savour_prod_app']
         previous_networks = {n['Target'] for n in before['Spec']['TaskTemplate']['Networks']}
-        additions = []
         required_networks = set()
         for network in networks:
             value = json.loads(run('docker', 'network', 'inspect', network))[0]
             if value['Driver'] != 'overlay' or not value['Attachable'] or value['Options'].get('encrypted') != 'true':
                 raise RuntimeError('Savour requires its encrypted attachable overlays')
             required_networks.add(value['Id'])
-            if value['Id'] not in previous_networks:
-                additions.extend(['--network-add', network])
         with tempfile.TemporaryDirectory(prefix='savour-ingress-') as directory:
             candidate = Path(directory)/'conf'
             candidate.mkdir()
@@ -87,23 +132,17 @@ def main():
             if args.check:
                 print('Candidate Nginx configuration passed syntax validation with all existing routes.')
                 return
-            changes = list(additions)
-            for config in previous_configs:
-                if Path(config['File']['Name']).name in TARGETS:
-                    changes.extend(['--config-rm', config['ConfigName']])
+            configs = []
             expected_configs = {}
             for name, content in rendered.items():
                 digest = hashlib.sha256(content.encode()).hexdigest()[:16]
                 config_name = 'savour_'+name.replace('.', '_')+'_'+digest
                 expected_configs['/etc/nginx/templates/'+name] = verified_config(config_name, content)
-                changes.extend(['--config-add', 'source='+config_name+',target=/etc/nginx/templates/'+name+',mode=0444'])
+                configs.append({'ConfigID': expected_configs['/etc/nginx/templates/'+name],
+                                'ConfigName': config_name, 'File': {'Name': '/etc/nginx/templates/'+name,
+                                'UID': '0', 'GID': '0', 'Mode': 0o444}})
             try:
-                try:
-                    run('docker', 'service', 'update', '--detach=false', *changes, SERVICE, stderr=subprocess.STDOUT)
-                except subprocess.CalledProcessError as error:
-                    output = (error.output or b'').decode(errors='replace')
-                    raise RuntimeError('Shared ingress update failed: '+output[-4000:]) from error
-                after = inspect()
+                after = apply_versioned(before, configs, required_networks)
                 verify_applied(after, expected_configs, required_networks)
                 preserved = {c['ConfigID'] for c in previous_configs if Path(c['File']['Name']).name not in TARGETS}
                 actual = {c['ConfigID'] for c in after['Spec']['TaskTemplate']['ContainerSpec']['Configs']}

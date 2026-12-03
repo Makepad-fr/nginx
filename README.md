@@ -580,3 +580,5 @@ The hook ignores other domains, refuses zero/multiple shared Nginx tasks, and
 runs `nginx -t` before reloading. A failed hook exits nonzero; route its failure
 through the host's existing renewal alerting. It never restarts the shared service.
 Verify with `python3 scripts/test-savour-certificate-hook.py`.
+
+The Savour deployment helper must run on the ingress host using its local Docker socket. It submits the preserved service specification against the exact validated Swarm version; concurrent updates are rejected, and an ambiguous response is never retried automatically.

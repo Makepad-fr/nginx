@@ -568,3 +568,5 @@ any manual rollback so an unrelated deployment is not undone.
 
 Local validation: `python3 scripts/test-savour-config.py` and
 `python3 scripts/test-savour-ingress.py` (isolated Docker fixture, no live changes).
+
+The Savour deployment helper must run on the ingress host using its local Docker socket. It submits the preserved service specification against the exact validated Swarm version; concurrent updates are rejected, and an ambiguous response is never retried automatically.

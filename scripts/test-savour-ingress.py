@@ -44,6 +44,7 @@ try:
             host = [] if any(value.startswith('Host:') for value in args) else ['-H', 'Host: savour.makepad.fr']
             value = run(*base, *host, *args, '-w', '\n%{http_code}', f'https://savour.makepad.fr:{tls}{path}')
             return value.rsplit('\n', 1)
+        body, status = "", "unavailable"
         for attempt in range(30):
             try:
                 body, status = request('/recipes/example')

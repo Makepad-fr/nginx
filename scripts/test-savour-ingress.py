@@ -55,6 +55,13 @@ try:
         assert status == '200' and body == '/recipes/example|savour.makepad.fr|https|', (status, body)
         body, status = request('/api/recipes', '-H', 'X-Forwarded-User: forged')
         assert status == '200' and body.endswith('|https|'), (status, body)
+        for path in ['/oauth2/callback', '/oauth2/callback?code=invalid-smoke-code',
+                     '/oauth2/callback?code=invalid&state=', '/oauth2/callback?error=access_denied']:
+            assert request(path)[1] == '400', path
+        for path in ['/oauth2/callback?code=example&state=opaque-state',
+                     '/oauth2/callback?error=access_denied&state=opaque-state']:
+            body, status = request(path)
+            assert status == '200' and body.startswith(path + '|'), (status, body)
         for path in ['/healthz', '/readyz', '/ping', '/ready']:
             assert request(path)[1] == '404', path
         assert request('/', '-H', 'Host: other.makepad.fr')[1] == '421'

@@ -1,3 +1,8 @@
+# Reject missing CSRF state before oauth2-proxy tries token exchange.
+map "$uri:$arg_state" $savour_callback_missing_state {
+    default 0;
+    "/oauth2/callback:" 1;
+}
 server {
     listen 80;
     listen [::]:80;
@@ -14,6 +19,7 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name savour.makepad.fr;
+    if ($savour_callback_missing_state) { return 400; }
     resolver 127.0.0.11 valid=10s ipv6=off;
     ssl_certificate /etc/letsencrypt/live/savour.makepad.fr/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/savour.makepad.fr/privkey.pem;

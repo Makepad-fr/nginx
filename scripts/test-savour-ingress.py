@@ -56,7 +56,9 @@ try:
         body, status = request('/api/recipes', '-H', 'X-Forwarded-User: forged')
         assert status == '200' and body.endswith('|https|'), (status, body)
         for path in ['/oauth2/callback', '/oauth2/callback?code=invalid-smoke-code',
-                     '/oauth2/callback?code=invalid&state=', '/oauth2/callback?error=access_denied']:
+                     '/oauth2/callback?code=invalid&state=', '/oauth2/callback?error=access_denied',
+                     '/oauth2/callback?state=&code=secret-callback-marker',
+                     '/oauth2/callback?STATE=&code=secret-callback-marker']:
             assert request(path)[1] == '400', path
         for path in ['/oauth2/callback?code=example&state=opaque-state',
                      '/oauth2/callback?error=access_denied&state=opaque-state']:
@@ -65,6 +67,8 @@ try:
         for path in ['/healthz', '/readyz', '/ping', '/ready']:
             assert request(path)[1] == '404', path
         assert request('/', '-H', 'Host: other.makepad.fr')[1] == '421'
+        logs = run('docker', 'logs', edge, stderr=subprocess.STDOUT)
+        assert 'secret-callback-marker' not in logs, 'Callback code leaked into access logs'
         capture = d/'large.json'
         capture.write_bytes(b'x' * (8*1024*1024+1))
         assert request('/api/recipes/test', '-X', 'PUT', '--data-binary', '@'+str(capture))[1] == '413'

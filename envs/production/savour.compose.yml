@@ -1,0 +1,18 @@
+# Opt-in only after DNS, certificate, Keycloak and application verification.
+configs:
+  savour_prod_conf:
+    file: ./sites/savour-prod.conf.template
+services:
+  nginx:
+    configs:
+      - source: savour_prod_conf
+        target: /etc/nginx/templates/savour-prod.conf.template
+    networks:
+      - savour_prod_app
+networks:
+  savour_prod_app:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: 'true'
+    name: ${MAKEPAD_PROXY_SAVOUR_APP_NETWORK:?set Savour proxy network}

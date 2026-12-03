@@ -1,0 +1,53 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name savour.makepad.fr;
+    location /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+        default_type text/plain;
+    }
+    location / { return 301 https://savour.makepad.fr$request_uri; }
+}
+server {
+    listen 443 ssl;
+    if ($edge_sni_host_match = 0) { return 421; }
+    listen [::]:443 ssl;
+    http2 on;
+    server_name savour.makepad.fr;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    ssl_certificate /etc/letsencrypt/live/savour.makepad.fr/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/savour.makepad.fr/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    # Recipe captures can contain up to 8 MB of photo/audio JSON.
+    client_max_body_size 8m;
+    access_log /var/log/nginx/access.log runtrace_json;
+    # Callback URLs can contain one-time login codes. Do not log request URIs.
+    error_log /var/log/nginx/savour-error.log crit;
+    location = /healthz { return 404; }
+    location = /readyz { return 404; }
+    location = /ping { return 404; }
+    location = /ready { return 404; }
+    location / {
+        set $savour_upstream http://savour-prod-login:4180;
+        proxy_pass $savour_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host savour.makepad.fr;
+        proxy_set_header X-Forwarded-Host savour.makepad.fr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-User "";
+        proxy_set_header X-Forwarded-Email "";
+        proxy_set_header X-Auth-Request-User "";
+        proxy_buffer_size 16k;
+        proxy_buffers 4 16k;
+        proxy_read_timeout 30s;
+    }
+}

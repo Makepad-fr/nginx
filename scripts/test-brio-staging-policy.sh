@@ -235,7 +235,7 @@ docker network create "${network}" >/dev/null
 docker run -d --name "${app_upstream}" --network "${network}" -v "${work_dir}/upstream-conf:/etc/nginx/conf.d:ro" "${nginx_image}" >/dev/null
 docker run -d --name "${mail_upstream}" --network "${network}" -v "${work_dir}/upstream-conf:/etc/nginx/conf.d:ro" "${nginx_image}" >/dev/null
 docker run -d --name "${auth_upstream}" --network "${network}" -v "${work_dir}/auth-conf:/etc/nginx/conf.d:ro" "${nginx_image}" >/dev/null
-docker run -d --name "${proxy}" --network "${network}" -p 127.0.0.1::443 \
+docker run -d --name "${proxy}" --network "${network}" -p 127.0.0.1::443 -p 127.0.0.1::80 \
   -v "${work_dir}/proxy-conf:/etc/nginx/conf.d:ro" \
   -v "${work_dir}/certs:/etc/nginx/test-certs:ro" \
   -v "${work_dir}/acme:/var/lib/letsencrypt:ro" "${nginx_image}" >/dev/null
@@ -256,6 +256,15 @@ for _ in $(seq 1 30); do
   sleep 0.2
 done
 request brio-staging.localhost /livez >/dev/null
+
+# SMTP certificate renewal must survive the independent web-host migration.
+http_port=$(docker port "${proxy}" 80/tcp | awk -F: 'NR == 1 {print $NF}')
+mkdir -p "${work_dir}/acme/.well-known/acme-challenge"
+printf '%s' 'smtp-acme-fixture' > "${work_dir}/acme/.well-known/acme-challenge/fixture"
+[[ "$(curl --fail --silent --show-error -H 'Host: maildev-brio-staging.makepad.fr' "http://127.0.0.1:${http_port}/.well-known/acme-challenge/fixture")" == smtp-acme-fixture ]]
+for path in / /api/email /.well-known/acme-challenge/missing; do
+  [[ "$(curl --silent --show-error -H 'Host: maildev-brio-staging.makepad.fr' -o /dev/null -w '%{http_code}' "http://127.0.0.1:${http_port}${path}")" == 404 ]]
+done
 
 app_headers=$(request brio-staging.localhost '/livez?token=must-not-be-logged')
 mail_headers=$(request maildev-brio-staging.localhost '/?email=must-not-be-logged' 'maildev_auth=allowed')

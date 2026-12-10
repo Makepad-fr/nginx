@@ -118,3 +118,20 @@ server {
         proxy_set_header X-Request-ID $request_id;
     }
 }
+
+# SMTP still uses this certificate identity after the web UI moved to
+# maildev.makepad.fr. Keep its ACME route independent of the web hostname.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name maildev-brio-staging.makepad.fr;
+    access_log off;
+    error_log /dev/stderr crit;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root ${CATWLK_ACME_WEBROOT};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / { return 404; }
+}

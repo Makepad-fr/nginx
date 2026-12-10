@@ -25,6 +25,7 @@ for path in ['/assistance','/confidentialite']:
     assert b'Loti.com' not in body and b'loti.com' not in body
     if path == '/confidentialite':
         assert body.count(b'alerteconso.com') >= 2
+        assert b'Sentry' in body and b'OpenPanel' in body and b'build 5' in body, 'Loti telemetry privacy disclosure regressed'
     assert "img-src 'self'" in headers.get('Content-Security-Policy','')
     results.append({'path':path,'status':status,'brand':'Loti'})
 for path in ['/loti-app-icon.png','/loti-holding-product.png','/loti-scanning.png']:
@@ -40,6 +41,8 @@ for scheme in ['https','http']:
 for path in ['/','/assistance','/confidentialite']:
     status,headers,body=fetch('https://alerteconso.com'+path)
     assert status==200 and b'AlerteConso' in body,(path,status)
+    if path == '/confidentialite':
+        assert b'Sentry' in body and b'OpenPanel' in body and b'build 5' in body, 'Original privacy disclosure regressed'
     results.append({'original':path,'status':status,'brand':'AlerteConso'})
 status,headers,body=fetch('https://alerteconso.com/recalls?limit=1','application/json')
 assert status==200

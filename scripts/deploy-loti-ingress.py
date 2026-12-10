@@ -11,6 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 SERVICE = 'makepad-edge_nginx'
 FILENAME = 'loti-prod.conf'
+LOCK_PATH = Path('/run/makepad-loti-ingress.lock')
 
 def run(*args, **kwargs):
     return subprocess.check_output(args, **kwargs)
@@ -27,7 +28,7 @@ def main():
     parser.add_argument('--bootstrap', action='store_true')
     args = parser.parse_args()
     content = (ROOT/'sites'/('loti-acme.conf' if args.bootstrap else 'loti-prod.conf.template')).read_bytes()
-    with open('/tmp/makepad-loti-ingress.lock', 'a') as lock:
+    with LOCK_PATH.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         before = inspect()
         spec = before['Spec']['TaskTemplate']['ContainerSpec']

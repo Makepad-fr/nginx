@@ -47,7 +47,7 @@ class ReloadRecoveryTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1, args)
                     return b""
                 raise AssertionError(args)
-            with patch.object(deploy, "inspect", return_value=service), patch.object(deploy, "run", side_effect=run), patch("sys.argv", ["deploy-loti-ingress.py"]):
+            with patch.object(deploy, "LOCK_PATH", live / ".deployment.lock"), patch.object(deploy, "inspect", return_value=service), patch.object(deploy, "run", side_effect=run), patch("sys.argv", ["deploy-loti-ingress.py"]):
                 if failure:
                     with self.assertRaises(subprocess.CalledProcessError):
                         deploy.main()

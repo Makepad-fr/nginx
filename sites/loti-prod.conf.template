@@ -1,0 +1,46 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name loti.makepad.fr;
+    location /.well-known/acme-challenge/ { root /var/lib/letsencrypt; }
+    location ~ ^/(assistance|confidentialite|loti-app-icon\.png|loti-holding-product\.png|loti-scanning\.png)$ {
+        return 301 https://loti.makepad.fr$request_uri;
+    }
+    location / { return 308 https://alerteconso.com$request_uri; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name loti.makepad.fr;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    ssl_certificate /etc/letsencrypt/live/loti.makepad.fr/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/loti.makepad.fr/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    set $loti_upstream http://alerteconso-prod-app:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header Accept-Encoding "";
+    # Branding applies only to the two required store pages, never API data.
+    sub_filter_once off;
+    # Preserve the actual API/site hostname before the case-insensitive brand rule.
+    sub_filter 'alerteconso.com' 'alerteconso.com';
+    sub_filter 'AlerteConso' 'Loti';
+    location = /assistance { proxy_pass $loti_upstream; }
+    location = /confidentialite { proxy_pass $loti_upstream; }
+    # These are embedded by the two pages and remain same-origin for their CSP.
+    location = /loti-app-icon.png { proxy_pass $loti_upstream; }
+    location = /loti-holding-product.png { proxy_pass $loti_upstream; }
+    location = /loti-scanning.png { proxy_pass $loti_upstream; }
+    location / { return 308 https://alerteconso.com$request_uri; }
+}

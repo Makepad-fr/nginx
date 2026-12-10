@@ -587,3 +587,9 @@ The MailDev web UI uses `maildev.makepad.fr`; SMTP keeps the certificate
 identity `maildev-brio-staging.makepad.fr`. The latter has an HTTP-only ACME
 route in `sites/maildev-brio-staging.conf.template` so renewal continues after
 the web-domain migration. Other paths on that legacy HTTP hostname return 404.
+
+## Loti iOS public links
+
+`loti.makepad.fr` serves only `/assistance`, `/confidentialite` and their three PNG assets from the existing recall service on the already-attached `makepad_alerteconso_prod_app` overlay. The dedicated host changes the AlerteConso label to Loti only in those HTML pages. Every other HTTPS path, including `/`, `/recalls`, APIs and unknown paths, returns 308 to `https://alerteconso.com$request_uri`, preserving path and query. The original site and factual API-host disclosures stay unchanged. No new application, credential or network is introduced.
+
+Run the helper as root on the proxy host; its deployment lock lives in root-owned `/run`. Use `scripts/deploy-loti-ingress.py --bootstrap --check` then `--bootstrap` to expose HTTP ACME. Issue the dedicated certificate using the existing Certbot account/webroot and renewal hook. Run the helper with `--check` before applying HTTPS. It validates the full live configuration, atomically writes only `loti-prod.conf` into the existing host bind mount and reloads Nginx. It preserves all other config hashes and the entire service specification. The active proxy uses a read-only bind directory; template/config mounts must not be added through Swarm. Rollback restores/removes only the Loti file and reloads Nginx; do not redeploy the shared stack. Verify public DNS, certificate hostname, support/privacy and embedded images, redirect paths/queries and neighboring routes after deployment.

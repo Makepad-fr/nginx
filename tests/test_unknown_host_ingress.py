@@ -81,7 +81,8 @@ class UnknownHostIngressTest(unittest.TestCase):
                 "--volume", f"{DEFAULT}:/etc/nginx/conf.d/default.conf:ro",
                 "--volume", f"{route}:/etc/nginx/conf.d/10-tenants.conf:ro",
                 "--volume", f"{fixture}:/etc/nginx/test-certs:ro",
-                image.group(1),
+                "--entrypoint", "/bin/sh", image.group(1),
+                "-ec", "sleep 1; exec /docker-entrypoint.sh nginx -g 'daemon off;'",
             )
             try:
                 port = int(docker("port", container, "443/tcp").rsplit(":", 1)[1])
@@ -97,7 +98,19 @@ class UnknownHostIngressTest(unittest.TestCase):
                             )
                             return b"".join(iter(lambda: connection.recv(4096), b""))
 
-                self.assertIn(b"visitaki tenant", response("visitaki.com", "visitaki.com"))
+                # Docker publishes the port before Nginx has loaded its TLS config.
+                # Wait for the positive HTTPS control; negative isolation assertions
+                # below still execute once and must never be treated as readiness.
+                deadline = time.monotonic() + 10
+                while True:
+                    try:
+                        initial = response("visitaki.com", "visitaki.com")
+                        break
+                    except (ConnectionError, ssl.SSLError, socket.timeout):
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.1)
+                self.assertIn(b"visitaki tenant", initial)
                 self.assertIn(b"airloom tenant", response("airloom.makepad.fr", "airloom.makepad.fr"))
                 self.assertIn(b" 308 ", response("www.visitaki.com", "www.visitaki.com"))
                 self.assertIn(b" 421 ", response("visitaki.com", "airloom.makepad.fr"))

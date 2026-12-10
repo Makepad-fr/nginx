@@ -63,16 +63,20 @@ class UnknownHostIngressTest(unittest.TestCase):
             )
             visitaki = (ROOT / "sites/visitaki-preview.conf.template").read_text()
             airloom = (ROOT / "sites/airloom-prod.conf.template").read_text()
-            for source in ("/etc/letsencrypt/live/visitaki.com", "/etc/letsencrypt/live/airloom.makepad.fr"):
+            loti = (ROOT / "sites/loti-prod.conf.template").read_text()
+            for source in ("/etc/letsencrypt/live/visitaki.com", "/etc/letsencrypt/live/airloom.makepad.fr", "/etc/letsencrypt/live/loti.makepad.fr"):
                 for filename, replacement in (("fullchain.pem", "cert.pem"), ("privkey.pem", "key.pem")):
                     visitaki = visitaki.replace(f"{source}/{filename}", f"/etc/nginx/test-certs/{replacement}")
                     airloom = airloom.replace(f"{source}/{filename}", f"/etc/nginx/test-certs/{replacement}")
+                    loti = loti.replace(f"{source}/{filename}", f"/etc/nginx/test-certs/{replacement}")
             visitaki = visitaki.replace("http://visitaki-preview-api:8080", "http://127.0.0.1:8081")
             airloom = airloom.replace("http://airloom-prod-web:8080", "http://127.0.0.1:8082")
+            loti = loti.replace("http://alerteconso-prod-app:8080", "http://127.0.0.1:8083")
             route.write_text(
-                visitaki + airloom
+                visitaki + airloom + loti
                 + "server { listen 8081; return 200 'visitaki tenant'; }\n"
                 + "server { listen 8082; return 200 'airloom tenant'; }\n"
+                + "server { listen 8083; return 200 'loti tenant'; }\n"
             )
             container = docker(
                 "run", "--detach", "--rm", "--memory", "128m", "--cpus", "0.5",
@@ -113,6 +117,9 @@ class UnknownHostIngressTest(unittest.TestCase):
                 self.assertIn(b"visitaki tenant", initial)
                 self.assertIn(b"airloom tenant", response("airloom.makepad.fr", "airloom.makepad.fr"))
                 self.assertIn(b" 308 ", response("www.visitaki.com", "www.visitaki.com"))
+                self.assertIn(b"loti tenant", response("loti.makepad.fr", "loti.makepad.fr", "/assistance"))
+                self.assertIn(b" 421 ", response("visitaki.com", "loti.makepad.fr", "/assistance"))
+                self.assertIn(b" 421 ", response("loti.makepad.fr", "visitaki.com"))
                 self.assertIn(b" 421 ", response("visitaki.com", "airloom.makepad.fr"))
                 self.assertIn(b" 421 ", response("airloom.makepad.fr", "visitaki.com"))
                 self.assertIn(b" 421 ", response("visitaki.com", "airloom.makepad.fr", "http://visitaki.com/"))

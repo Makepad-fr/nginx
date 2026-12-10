@@ -13,7 +13,7 @@ class ImageUpgradeTests(unittest.TestCase):
     def setUp(self):
         self.before = {'ID':'abc123','Version':{'Index':17},'UpdateStatus':{'State':'completed'},
                        'Spec':{'Name':u.SERVICE,'Mode':{'Replicated':{'Replicas':1}},'UpdateConfig':{'FailureAction':'rollback'},
-                               'TaskTemplate':{'ContainerSpec':{'Image':'old','Env':['PRIVATE=value'],
+                               'TaskTemplate':{'ContainerSpec':{'Image':'old','Healthcheck':{'Test':['CMD','nginx','-t']},'Env':['PRIVATE=value'],
                                    'Configs':[{'ConfigID':'other-app'}], 'Mounts':[{'Target':'/certs'}]},
                                    'Networks':[{'Target':'isolated-app'}]}}}
 
@@ -35,6 +35,13 @@ class ImageUpgradeTests(unittest.TestCase):
     def test_rollback_required(self):
         self.before['Spec']['UpdateConfig']['FailureAction']='pause'
         with self.assertRaises(RuntimeError):u.candidate_spec(self.before,'old','new')
+
+    def test_missing_or_disabled_healthcheck_rejected_before_rollout(self):
+        for health in ({}, {'Test':['NONE']}, {'Test':['CMD','true']}):
+            with self.subTest(health=health):
+                self.before['Spec']['TaskTemplate']['ContainerSpec']['Healthcheck']=health
+                with self.assertRaisesRegex(RuntimeError,'health check'):
+                    u.candidate_spec(self.before,'old','new')
 
     def test_unreviewed_topology_rejected(self):
         self.before['Spec']['Mode']['Replicated']['Replicas']=2

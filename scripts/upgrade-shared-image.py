@@ -40,6 +40,8 @@ def candidate_spec(before, expected, image):
         raise RuntimeError('An ingress update or rollback is unresolved')
     if spec.get('UpdateConfig', {}).get('FailureAction') != 'rollback':
         raise RuntimeError('Require Swarm automatic health-failure rollback')
+    if spec['TaskTemplate']['ContainerSpec'].get('Healthcheck', {}).get('Test') != ['CMD', 'nginx', '-t']:
+        raise RuntimeError('Require the reviewed nginx -t health check before image rollout')
     if spec.get('Mode', {}).get('Replicated', {}).get('Replicas') != 1:
         raise RuntimeError('Require the reviewed one-replica ingress topology')
     spec['TaskTemplate']['ContainerSpec']['Image'] = image

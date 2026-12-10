@@ -72,10 +72,12 @@ def main():
             write(content)
             try:
                 run('docker','exec',current,'nginx','-t',stderr=subprocess.STDOUT)
+                run('docker','exec',current,'nginx','-s','reload',stderr=subprocess.STDOUT)
             except BaseException:
                 write(old)
+                run('docker','exec',current,'nginx','-t',stderr=subprocess.STDOUT)
+                run('docker','exec',current,'nginx','-s','reload',stderr=subprocess.STDOUT)
                 raise
-            run('docker','exec',current,'nginx','-s','reload',stderr=subprocess.STDOUT)
             afterdir = Path(tmp)/'after'; afterdir.mkdir()
             run('docker','cp',current+':/etc/nginx/conf.d/.',str(afterdir))
             if hashes(afterdir) != preserved or (afterdir/FILENAME).read_bytes() != content:

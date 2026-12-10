@@ -22,6 +22,7 @@ results=[]
 for path in ['/assistance','/confidentialite']:
     status,headers,body=fetch('https://loti.makepad.fr'+path)
     assert status==200 and b'Loti' in body and b'AlerteConso' not in body,(path,status)
+    assert b'<script' not in body.lower(), 'Loti store pages must remain script-free'
     assert b'Loti.com' not in body and b'loti.com' not in body
     if path == '/confidentialite':
         assert body.count(b'alerteconso.com') >= 2
